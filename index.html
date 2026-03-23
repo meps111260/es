@@ -1,0 +1,499 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>貪吃蛇 - 雙人對戰版</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            touch-action: manipulation;
+            -webkit-user-select: none;
+            user-select: none;
+        }
+        canvas {
+            touch-action: none;
+        }
+    </style>
+</head>
+<body class="bg-gray-900 text-white font-sans flex flex-col items-center justify-center min-h-screen m-0 p-4">
+
+    <div class="max-w-md w-full flex flex-col items-center">
+        <!-- 標題與分數區塊 -->
+        <div class="w-full flex justify-between items-end mb-4 px-2">
+            <h1 class="text-3xl font-bold text-green-400">貪吃蛇</h1>
+            <div class="flex gap-3">
+                <div class="text-lg font-semibold bg-gray-800 px-3 py-1 rounded-lg border border-gray-700">
+                    P1: <span id="score1" class="text-green-400">0</span>
+                </div>
+                <div id="p2ScoreBox" class="text-lg font-semibold bg-gray-800 px-3 py-1 rounded-lg border border-gray-700 hidden">
+                    P2: <span id="score2" class="text-purple-400">0</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- 遊戲畫布 -->
+        <div class="relative bg-gray-800 rounded-xl shadow-2xl overflow-hidden border-4 border-gray-700">
+            <canvas id="gameCanvas" width="400" height="400" class="block w-full h-auto max-w-[400px] aspect-square"></canvas>
+            
+            <!-- 遊戲結束/開始 覆蓋層 -->
+            <div id="overlay" class="absolute inset-0 bg-black/80 flex flex-col items-center justify-center backdrop-blur-sm transition-opacity duration-300">
+                <h2 id="overlayTitle" class="text-4xl font-bold text-white mb-2">準備開始</h2>
+                <p id="overlayScore" class="text-lg text-gray-300 mb-6 hidden text-center">
+                    <span id="finalScoreText"></span>
+                </p>
+                <div class="flex flex-col gap-4 w-3/4">
+                    <button id="start1PBtn" class="bg-green-500 hover:bg-green-600 text-white font-bold py-3 px-6 rounded-full shadow-lg transform transition active:scale-95 text-lg w-full">
+                        單人遊戲
+                    </button>
+                    <button id="start2PBtn" class="bg-purple-500 hover:bg-purple-600 text-white font-bold py-3 px-6 rounded-full shadow-lg transform transition active:scale-95 text-lg w-full">
+                        雙人對戰 (WASD vs 方向鍵)
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- 手機版虛擬方向鍵 (主要供單人模式使用) -->
+        <div class="grid grid-cols-3 gap-2 mt-8 w-48">
+            <div></div>
+            <button id="btnUp" class="bg-gray-700 hover:bg-gray-600 active:bg-gray-500 rounded-lg p-4 flex items-center justify-center text-2xl shadow">
+                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m18 15-6-6-6 6"/></svg>
+            </button>
+            <div></div>
+            <button id="btnLeft" class="bg-gray-700 hover:bg-gray-600 active:bg-gray-500 rounded-lg p-4 flex items-center justify-center text-2xl shadow">
+                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
+            </button>
+            <button id="btnDown" class="bg-gray-700 hover:bg-gray-600 active:bg-gray-500 rounded-lg p-4 flex items-center justify-center text-2xl shadow">
+                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+            </button>
+            <button id="btnRight" class="bg-gray-700 hover:bg-gray-600 active:bg-gray-500 rounded-lg p-4 flex items-center justify-center text-2xl shadow">
+                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
+            </button>
+        </div>
+        <p class="text-gray-500 mt-4 text-sm text-center">雙人遊玩強烈建議使用實體鍵盤</p>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const score1Element = document.getElementById('score1');
+        const score2Element = document.getElementById('score2');
+        const p2ScoreBox = document.getElementById('p2ScoreBox');
+        
+        const start1PBtn = document.getElementById('start1PBtn');
+        const start2PBtn = document.getElementById('start2PBtn');
+        const overlay = document.getElementById('overlay');
+        const overlayTitle = document.getElementById('overlayTitle');
+        const overlayScore = document.getElementById('overlayScore');
+        const finalScoreText = document.getElementById('finalScoreText');
+
+        // 遊戲設定
+        const gridSize = 20; 
+        const tileCount = canvas.width / gridSize;
+        let speed = 120; 
+        let gameLoopTimeout;
+
+        // 遊戲狀態變數
+        let numPlayers = 1;
+        let players = [];
+        let foodX, foodY;
+        let energyPack = null;
+        let applesEaten = 0;
+        let isGameRunning = false;
+
+        // 音效設定
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        function playSound(type) {
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+            const oscillator = audioCtx.createOscillator();
+            const gainNode = audioCtx.createGain();
+            oscillator.connect(gainNode);
+            gainNode.connect(audioCtx.destination);
+            
+            if (type === 'eat') {
+                oscillator.type = 'sine';
+                oscillator.frequency.setValueAtTime(600, audioCtx.currentTime);
+                oscillator.frequency.exponentialRampToValueAtTime(800, audioCtx.currentTime + 0.1);
+                gainNode.gain.setValueAtTime(0.3, audioCtx.currentTime);
+                gainNode.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.1);
+                oscillator.start();
+                oscillator.stop(audioCtx.currentTime + 0.1);
+            } else if (type === 'energy') {
+                oscillator.type = 'square';
+                oscillator.frequency.setValueAtTime(800, audioCtx.currentTime);
+                oscillator.frequency.exponentialRampToValueAtTime(1200, audioCtx.currentTime + 0.2);
+                gainNode.gain.setValueAtTime(0.4, audioCtx.currentTime);
+                gainNode.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.2);
+                oscillator.start();
+                oscillator.stop(audioCtx.currentTime + 0.2);
+            } else if (type === 'bounce') {
+                oscillator.type = 'triangle';
+                oscillator.frequency.setValueAtTime(150, audioCtx.currentTime);
+                oscillator.frequency.exponentialRampToValueAtTime(300, audioCtx.currentTime + 0.1);
+                gainNode.gain.setValueAtTime(0.3, audioCtx.currentTime);
+                gainNode.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.1);
+                oscillator.start();
+                oscillator.stop(audioCtx.currentTime + 0.1);
+            } else if (type === 'die') {
+                oscillator.type = 'sawtooth';
+                oscillator.frequency.setValueAtTime(200, audioCtx.currentTime);
+                oscillator.frequency.exponentialRampToValueAtTime(50, audioCtx.currentTime + 0.3);
+                gainNode.gain.setValueAtTime(0.3, audioCtx.currentTime);
+                gainNode.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.3);
+                oscillator.start();
+                oscillator.stop(audioCtx.currentTime + 0.3);
+            }
+        }
+
+        // 玩家物件建構
+        function createPlayer(id) {
+            if (id === 1) {
+                return {
+                    id: 1, name: "P1 (綠)",
+                    snake: [{x: 5, y: 10}, {x: 4, y: 10}, {x: 3, y: 10}],
+                    dx: 1, dy: 0, score: 0,
+                    headColor: '#4ade80', bodyColor: '#22c55e', strokeColor: '#14532d', eyeColor: 'black',
+                    isAlive: true, changingDirection: false, isDeadThisFrame: false
+                };
+            } else {
+                return {
+                    id: 2, name: "P2 (紫)",
+                    snake: [{x: 14, y: 10}, {x: 15, y: 10}, {x: 16, y: 10}],
+                    dx: -1, dy: 0, score: 0,
+                    headColor: '#c084fc', bodyColor: '#a855f7', strokeColor: '#4c1d95', eyeColor: 'white',
+                    isAlive: true, changingDirection: false, isDeadThisFrame: false
+                };
+            }
+        }
+
+        // 初始化遊戲
+        function initGame(mode) {
+            numPlayers = mode;
+            players = [];
+            players.push(createPlayer(1));
+            
+            if (numPlayers === 2) {
+                players.push(createPlayer(2));
+                p2ScoreBox.classList.remove('hidden');
+            } else {
+                p2ScoreBox.classList.add('hidden');
+            }
+            
+            speed = 120;
+            applesEaten = 0;
+            energyPack = null;
+            updateScoreUI();
+            
+            generateFood();
+            
+            isGameRunning = true;
+            overlay.classList.add('hidden');
+            
+            if (gameLoopTimeout) clearTimeout(gameLoopTimeout);
+            gameLoop();
+        }
+
+        function updateScoreUI() {
+            if (players[0]) score1Element.innerText = players[0].score;
+            if (players[1]) score2Element.innerText = players[1].score;
+        }
+
+        // 主要遊戲迴圈
+        function gameLoop() {
+            if (!isGameRunning) return;
+
+            // 每個循環開始前重置變向鎖
+            players.forEach(p => p.changingDirection = false);
+            
+            clearCanvas();
+            drawFood();
+            
+            // 處理能量包計時與繪製
+            if (energyPack) {
+                energyPack.timeLeft--;
+                if (energyPack.timeLeft <= 0) {
+                    energyPack = null;
+                } else {
+                    drawEnergyPack();
+                }
+            }
+
+            moveSnakes();
+            drawSnakes();
+            checkCollisions();
+
+            // 設定下一幀
+            if (isGameRunning) {
+                gameLoopTimeout = setTimeout(gameLoop, speed);
+            }
+        }
+
+        function clearCanvas() {
+            ctx.fillStyle = '#1f2937';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+        }
+
+        function drawSnakes() {
+            players.forEach(p => {
+                if (!p.isAlive) return;
+
+                p.snake.forEach((part, index) => {
+                    ctx.fillStyle = index === 0 ? p.headColor : p.bodyColor;
+                    ctx.strokeStyle = p.strokeColor;
+                    
+                    ctx.fillRect(part.x * gridSize + 1, part.y * gridSize + 1, gridSize - 2, gridSize - 2);
+                    
+                    // 畫眼睛
+                    if (index === 0) {
+                        ctx.fillStyle = p.eyeColor;
+                        let eyeOffsetX1 = 5, eyeOffsetY1 = 5;
+                        let eyeOffsetX2 = 13, eyeOffsetY2 = 5;
+                        
+                        if (p.dx === 1) { eyeOffsetX1 = 13; eyeOffsetY1 = 5; eyeOffsetX2 = 13; eyeOffsetY2 = 13; } 
+                        else if (p.dx === -1) { eyeOffsetX1 = 5; eyeOffsetY1 = 5; eyeOffsetX2 = 5; eyeOffsetY2 = 13; } 
+                        else if (p.dy === 1) { eyeOffsetX1 = 5; eyeOffsetY1 = 13; eyeOffsetX2 = 13; eyeOffsetY2 = 13; }
+                        
+                        ctx.fillRect(part.x * gridSize + eyeOffsetX1, part.y * gridSize + eyeOffsetY1, 3, 3);
+                        ctx.fillRect(part.x * gridSize + eyeOffsetX2, part.y * gridSize + eyeOffsetY2, 3, 3);
+                    }
+                });
+            });
+        }
+
+        // 移動蛇 (包含反彈與吃食物邏輯)
+        function moveSnakes() {
+            players.forEach(p => {
+                if (!p.isAlive) return;
+
+                let newX = p.snake[0].x + p.dx;
+                let newY = p.snake[0].y + p.dy;
+
+                // 撞牆反彈
+                if (newX < 0 || newX >= tileCount || newY < 0 || newY >= tileCount) {
+                    p.snake.reverse();
+                    p.dx = p.snake[0].x - p.snake[1].x;
+                    p.dy = p.snake[0].y - p.snake[1].y;
+                    playSound('bounce');
+                    return; // 這一幀只掉頭不前進
+                }
+
+                const head = { x: newX, y: newY };
+                p.snake.unshift(head);
+
+                let ateFood = false;
+
+                // 吃一般食物
+                if (head.x === foodX && head.y === foodY) {
+                    p.score += 10;
+                    applesEaten++;
+                    updateScoreUI();
+                    playSound('eat');
+                    
+                    if (p.score % 50 === 0 && speed > 60) speed -= 5; // 加速
+                    
+                    generateFood();
+                    ateFood = true;
+
+                    if (applesEaten % 3 === 0 && !energyPack) {
+                        generateEnergyPack();
+                    }
+                }
+
+                // 吃能量包
+                if (energyPack && head.x === energyPack.x && head.y === energyPack.y) {
+                    p.score += 50;
+                    updateScoreUI();
+                    playSound('energy');
+                    energyPack = null;
+                    ateFood = true;
+                    if (speed < 120) speed += 5; // 減速獎勵
+                }
+
+                if (!ateFood) {
+                    p.snake.pop(); // 沒吃東西，移除尾巴
+                }
+            });
+        }
+
+        // 檢查碰撞 (死亡判定)
+        function checkCollisions() {
+            // 重置死亡標記
+            players.forEach(p => p.isDeadThisFrame = false);
+
+            players.forEach(p => {
+                if (!p.isAlive) return;
+
+                // 1. 撞到自己的身體
+                for (let i = 4; i < p.snake.length; i++) {
+                    if (p.snake[i].x === p.snake[0].x && p.snake[i].y === p.snake[0].y) {
+                        p.isDeadThisFrame = true;
+                    }
+                }
+
+                // 2. 撞到別人的身體 (雙人模式)
+                players.forEach(other => {
+                    if (p === other || !other.isAlive) return;
+                    for (let i = 0; i < other.snake.length; i++) {
+                        if (other.snake[i].x === p.snake[0].x && other.snake[i].y === p.snake[0].y) {
+                            p.isDeadThisFrame = true;
+                            // 如果是撞到對方的頭，雙方都死 (平手)
+                            if (i === 0) other.isDeadThisFrame = true;
+                        }
+                    }
+                });
+            });
+
+            // 應用死亡判定
+            players.forEach(p => {
+                if (p.isDeadThisFrame) p.isAlive = false;
+            });
+
+            // 檢查遊戲是否結束
+            let alivePlayers = players.filter(p => p.isAlive);
+            
+            if (numPlayers === 1) {
+                if (alivePlayers.length === 0) {
+                    handleGameOver("遊戲結束", `最終分數: ${players[0].score}`);
+                }
+            } else if (numPlayers === 2) {
+                if (alivePlayers.length === 0) {
+                    // 都死了
+                    handleGameOver("雙雙陣亡！平手", `P1: ${players[0].score} 分 | P2: ${players[1].score} 分`);
+                } else if (alivePlayers.length === 1 && players.some(p => !p.isAlive)) {
+                    // 其中一方死了，另一方獲勝
+                    let winner = alivePlayers[0];
+                    handleGameOver(`${winner.name} 獲勝！`, `P1: ${players[0].score} 分 | P2: ${players[1].score} 分`);
+                }
+            }
+        }
+
+        function handleGameOver(title, scoreText) {
+            isGameRunning = false;
+            playSound('die');
+            
+            overlayTitle.innerText = title;
+            finalScoreText.innerText = scoreText;
+            overlayScore.classList.remove('hidden');
+            
+            start1PBtn.innerText = "重新單人遊戲";
+            start2PBtn.innerText = "重新雙人對戰";
+            overlay.classList.remove('hidden');
+            
+            ctx.fillStyle = 'rgba(239, 68, 68, 0.2)';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+        }
+
+        // 食物與能量包生成 (需避開所有蛇身)
+        function isOccupied(x, y) {
+            for (let p of players) {
+                if (!p.isAlive) continue;
+                if (p.snake.some(part => part.x === x && part.y === y)) return true;
+            }
+            return false;
+        }
+
+        function generateFood() {
+            do {
+                foodX = Math.floor(Math.random() * tileCount);
+                foodY = Math.floor(Math.random() * tileCount);
+            } while (isOccupied(foodX, foodY));
+        }
+
+        function generateEnergyPack() {
+            let ex, ey;
+            do {
+                ex = Math.floor(Math.random() * tileCount);
+                ey = Math.floor(Math.random() * tileCount);
+            } while (isOccupied(ex, ey) || (ex === foodX && ey === foodY));
+            
+            energyPack = { x: ex, y: ey, timeLeft: 80 }; 
+        }
+
+        function drawFood() {
+            ctx.fillStyle = '#ef4444'; 
+            ctx.beginPath();
+            ctx.arc(foodX * gridSize + gridSize / 2, foodY * gridSize + gridSize / 2, gridSize / 2 - 2, 0, 2 * Math.PI);
+            ctx.fill();
+            ctx.fillStyle = '#4ade80';
+            ctx.fillRect(foodX * gridSize + gridSize / 2 - 1, foodY * gridSize + 2, 4, 4);
+        }
+
+        function drawEnergyPack() {
+            if (!energyPack) return;
+            const isBlinking = energyPack.timeLeft < 20 && energyPack.timeLeft % 4 < 2;
+            if (isBlinking) return;
+
+            ctx.fillStyle = '#3b82f6';
+            ctx.beginPath();
+            ctx.arc(energyPack.x * gridSize + gridSize / 2, energyPack.y * gridSize + gridSize / 2, gridSize / 2 - 1, 0, 2 * Math.PI);
+            ctx.fill();
+            
+            ctx.fillStyle = '#bfdbfe';
+            ctx.beginPath();
+            ctx.arc(energyPack.x * gridSize + gridSize / 2, energyPack.y * gridSize + gridSize / 2, gridSize / 4, 0, 2 * Math.PI);
+            ctx.fill();
+        }
+
+        // 方向控制
+        function setDirection(player, newDx, newDy) {
+            if (!player || player.changingDirection || !player.isAlive || !isGameRunning) return;
+            
+            const goingUp = player.dy === -1;
+            const goingDown = player.dy === 1;
+            const goingRight = player.dx === 1;
+            const goingLeft = player.dx === -1;
+
+            if (newDx === 1 && !goingLeft) { player.dx = 1; player.dy = 0; player.changingDirection = true; }
+            if (newDx === -1 && !goingRight) { player.dx = -1; player.dy = 0; player.changingDirection = true; }
+            if (newDy === -1 && !goingDown) { player.dx = 0; player.dy = -1; player.changingDirection = true; }
+            if (newDy === 1 && !goingUp) { player.dx = 0; player.dy = 1; player.changingDirection = true; }
+        }
+
+        // 鍵盤事件監聽
+        document.addEventListener("keydown", (event) => {
+            if(["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].indexOf(event.code) > -1) {
+                event.preventDefault();
+            }
+
+            const key = event.key;
+
+            if (numPlayers === 1) {
+                // 單人模式，WASD 和方向鍵皆控制 P1
+                if (key === 'ArrowLeft' || key === 'a' || key === 'A') setDirection(players[0], -1, 0);
+                if (key === 'ArrowUp' || key === 'w' || key === 'W') setDirection(players[0], 0, -1);
+                if (key === 'ArrowRight' || key === 'd' || key === 'D') setDirection(players[0], 1, 0);
+                if (key === 'ArrowDown' || key === 's' || key === 'S') setDirection(players[0], 0, 1);
+            } else {
+                // 雙人模式，P1 用 WASD，P2 用方向鍵
+                if (players[0] && players[0].isAlive) {
+                    if (key === 'a' || key === 'A') setDirection(players[0], -1, 0);
+                    if (key === 'w' || key === 'W') setDirection(players[0], 0, -1);
+                    if (key === 'd' || key === 'D') setDirection(players[0], 1, 0);
+                    if (key === 's' || key === 'S') setDirection(players[0], 0, 1);
+                }
+                
+                if (players[1] && players[1].isAlive) {
+                    if (key === 'ArrowLeft') setDirection(players[1], -1, 0);
+                    if (key === 'ArrowUp') setDirection(players[1], 0, -1);
+                    if (key === 'ArrowRight') setDirection(players[1], 1, 0);
+                    if (key === 'ArrowDown') setDirection(players[1], 0, 1);
+                }
+            }
+        });
+
+        // 按鈕事件監聽 (固定操作 P1)
+        document.getElementById('btnUp').addEventListener('click', () => setDirection(players[0], 0, -1));
+        document.getElementById('btnDown').addEventListener('click', () => setDirection(players[0], 0, 1));
+        document.getElementById('btnLeft').addEventListener('click', () => setDirection(players[0], -1, 0));
+        document.getElementById('btnRight').addEventListener('click', () => setDirection(players[0], 1, 0));
+
+        // 開始按鈕
+        start1PBtn.addEventListener('click', () => initGame(1));
+        start2PBtn.addEventListener('click', () => initGame(2));
+
+        // 初始繪製一次空畫布
+        clearCanvas();
+
+    </script>
+</body>
+</html>
